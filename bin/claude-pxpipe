@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+claude_bin="${CLAUDE_BIN:-$(command -v claude 2>/dev/null || echo "$HOME/.local/bin/claude")}"
+
+export PXPIPE_PORT="${PXPIPE_PORT:-47822}"
+export PXPIPE_SESSION_STATE="${PXPIPE_SESSION_STATE:-$HOME/.pxpipe/session-state-claude.json}"
+export PXPIPE_LOG="${PXPIPE_LOG:-$HOME/.pxpipe/events-claude.jsonl}"
+export PXPIPE_STDERR_LOG="${PXPIPE_STDERR_LOG:-$HOME/.pxpipe/pxpipe-claude.log}"
+
+exec "$script_dir/pxpipe-wrap" "$claude_bin" "$@"

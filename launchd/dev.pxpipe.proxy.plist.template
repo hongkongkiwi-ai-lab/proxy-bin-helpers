@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>__LABEL__</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/env</string>
+        <string>-u</string>
+        <string>OPENAI_API_KEY</string>
+        <string>-u</string>
+        <string>HTTP_PROXY</string>
+        <string>-u</string>
+        <string>HTTPS_PROXY</string>
+        <string>-u</string>
+        <string>ALL_PROXY</string>
+        <string>-u</string>
+        <string>http_proxy</string>
+        <string>-u</string>
+        <string>https_proxy</string>
+        <string>-u</string>
+        <string>all_proxy</string>
+        <string>-u</string>
+        <string>NODE_USE_ENV_PROXY</string>
+        <string>__NODE_BIN__</string>
+        <string>__PXPIPE_ENTRY__</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.pxpipe/pxpipe.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.pxpipe/pxpipe.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>__HOME__</string>
+        <key>HOST</key>
+        <string>127.0.0.1</string>
+        <key>PORT</key>
+        <string>__PORT__</string>
+        <key>PATH</key>
+        <string>__PATH__</string>
+    </dict>
+</dict>
+</plist>

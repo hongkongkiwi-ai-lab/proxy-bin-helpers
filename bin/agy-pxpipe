@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+agy_bin="${AGY_BIN:-$(command -v agy 2>/dev/null || echo "$HOME/.local/bin/agy")}"
+
+export PXPIPE_PORT="${PXPIPE_PORT:-47822}"
+export PXPIPE_DIRECT="${PXPIPE_DIRECT:-1}"
+
+exec "$script_dir/pxpipe-wrap" "$agy_bin" "$@"

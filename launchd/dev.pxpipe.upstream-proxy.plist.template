@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>__LABEL__</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/env</string>
+        <string>-u</string>
+        <string>OPENAI_API_KEY</string>
+        <string>__NODE_BIN__</string>
+        <string>--require</string>
+        <string>__PRELOAD_PATH__</string>
+        <string>__PXPIPE_ENTRY__</string>
+    </array>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+    <key>StandardOutPath</key>
+    <string>__HOME__/.pxpipe/pxpipe-__INSTANCE__.log</string>
+    <key>StandardErrorPath</key>
+    <string>__HOME__/.pxpipe/pxpipe-__INSTANCE__.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>HOME</key>
+        <string>__HOME__</string>
+        <key>HOST</key>
+        <string>127.0.0.1</string>
+        <key>PORT</key>
+        <string>__PORT__</string>
+        <key>PATH</key>
+        <string>__PATH__</string>
+        <key>HTTP_PROXY</key>
+        <string>__UPSTREAM_PROXY_URL__</string>
+        <key>HTTPS_PROXY</key>
+        <string>__UPSTREAM_PROXY_URL__</string>
+        <key>http_proxy</key>
+        <string>__UPSTREAM_PROXY_URL__</string>
+        <key>https_proxy</key>
+        <string>__UPSTREAM_PROXY_URL__</string>
+        <key>NO_PROXY</key>
+        <string>__NO_PROXY__</string>
+        <key>no_proxy</key>
+        <string>__NO_PROXY__</string>
+        <key>NODE_USE_ENV_PROXY</key>
+        <string>1</string>
+        <key>PXPIPE_SESSION_STATE</key>
+        <string>__HOME__/.pxpipe/session-state-__INSTANCE__.json</string>
+        <key>PXPIPE_LOG</key>
+        <string>__HOME__/.pxpipe/events-__INSTANCE__.jsonl</string>
+    </dict>
+</dict>
+</plist>

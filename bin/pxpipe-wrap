@@ -1,0 +1,124 @@
+#!/bin/sh
+set -eu
+
+# Generic wrapper for running an AI CLI through pxpipe warp while honoring
+# caller-supplied HTTP_PROXY / HTTPS_PROXY / NO_PROXY.
+#
+# Usage:
+#   pxpipe-wrap <target-bin> [args...]
+#
+# Environment overrides:
+#   PXPIPE_BIN               Path to pxpipe CLI (default: command -v pxpipe)
+#   NODE_BIN                 Path to Node.js 24+ (default: command -v node)
+#   PXPIPE_PORT              Long-running pxpipe port when no proxy env is set (default: 47822)
+#   PXPIPE_ENV_PROXY_PRELOAD Path to pxpipe-env-proxy.cjs (default: <script_dir>/pxpipe-env-proxy.cjs)
+#   PXPIPE_SESSION_STATE     Session state file for ephemeral pxpipe
+#   PXPIPE_LOG               Event log file for ephemeral pxpipe
+#   PXPIPE_STDERR_LOG        Server log file for ephemeral pxpipe (default: ~/.pxpipe/pxpipe-ephemeral.log)
+#   PXPIPE_DIRECT=1          Force direct mode (unset upstream proxy env vars)
+#   PXPIPE_DISABLE=1         Bypass pxpipe completely and exec target directly
+#   PXPIPE_FAST_FLAGS=1      Bypass pxpipe on --version / -v / version / --help / -h (default: 1)
+
+if [ $# -lt 1 ]; then
+  echo "usage: pxpipe-wrap <target-bin> [args...]" >&2
+  exit 2
+fi
+
+target_bin="$1"
+shift
+
+if [ "${PXPIPE_DISABLE:-0}" = "1" ]; then
+  exec "$target_bin" "$@"
+fi
+
+if [ "${PXPIPE_FAST_FLAGS:-1}" = "1" ] && [ $# -ge 1 ]; then
+  case "$1" in
+    --version|-v|version|--help|-h)
+      exec "$target_bin" "$@"
+      ;;
+  esac
+fi
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+preload="${PXPIPE_ENV_PROXY_PRELOAD:-$script_dir/pxpipe-env-proxy.cjs}"
+pxpipe_bin="${PXPIPE_BIN:-$(command -v pxpipe 2>/dev/null || echo /opt/homebrew/bin/pxpipe)}"
+default_port="${PXPIPE_PORT:-47822}"
+
+if [ "${PXPIPE_DIRECT:-0}" = "1" ]; then
+  unset HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy NODE_USE_ENV_PROXY
+  export NO_PROXY="127.0.0.1,localhost,::1"
+  export no_proxy="$NO_PROXY"
+  PORT="$default_port" exec "$pxpipe_bin" warp -- "$target_bin" "$@"
+fi
+
+# Sync uppercase/lowercase proxy vars (Node prefers lowercase when both exist)
+if [ -n "${HTTP_PROXY:-}" ]; then
+  export http_proxy="$HTTP_PROXY"
+elif [ -n "${http_proxy:-}" ]; then
+  export HTTP_PROXY="$http_proxy"
+fi
+
+if [ -n "${HTTPS_PROXY:-}" ]; then
+  export https_proxy="$HTTPS_PROXY"
+elif [ -n "${https_proxy:-}" ]; then
+  export HTTPS_PROXY="$https_proxy"
+fi
+
+if [ -n "${HTTP_PROXY:-}${HTTPS_PROXY:-}" ]; then
+  # Keep loopback out of the upstream proxy so pxpipe warp -> 127.0.0.1:$PORT stays local
+  user_no_proxy="${NO_PROXY:-${no_proxy:-}}"
+  if [ -n "$user_no_proxy" ]; then
+    export NO_PROXY="127.0.0.1,localhost,::1,$user_no_proxy"
+  else
+    export NO_PROXY="127.0.0.1,localhost,::1"
+  fi
+  export no_proxy="$NO_PROXY"
+  export NODE_USE_ENV_PROXY=1
+
+  node_bin="${NODE_BIN:-$(command -v node)}"
+
+  # Allocate an ephemeral loopback port for a per-invocation pxpipe instance
+  ephemeral_port="$("$node_bin" -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();});')"
+
+  mkdir -p "$HOME/.pxpipe"
+  stderr_log="${PXPIPE_STDERR_LOG:-$HOME/.pxpipe/pxpipe-ephemeral.log}"
+
+  env -u OPENAI_API_KEY \
+    HOST=127.0.0.1 \
+    PORT="$ephemeral_port" \
+    PXPIPE_SESSION_STATE="${PXPIPE_SESSION_STATE:-$HOME/.pxpipe/session-state.json}" \
+    PXPIPE_LOG="${PXPIPE_LOG:-$HOME/.pxpipe/events.jsonl}" \
+    "$node_bin" --require "$preload" "$pxpipe_bin" \
+    >>"$stderr_log" 2>&1 &
+  pxpipe_pid=$!
+
+  cleanup() {
+    kill "$pxpipe_pid" 2>/dev/null || true
+  }
+  trap cleanup EXIT INT TERM HUP
+
+  # Wait until the ephemeral pxpipe server is accepting connections
+  "$node_bin" -e '
+    const net = require("node:net");
+    const port = Number(process.argv[1]);
+    const pid = Number(process.argv[2]);
+    const deadline = Date.now() + 5000;
+    (function probe() {
+      try { process.kill(pid, 0); } catch { process.exit(1); }
+      const s = net.connect({ host: "127.0.0.1", port });
+      s.once("connect", () => { s.destroy(); process.exit(0); });
+      s.once("error", () => {
+        s.destroy();
+        if (Date.now() >= deadline) process.exit(1);
+        setTimeout(probe, 50);
+      });
+    })();
+  ' "$ephemeral_port" "$pxpipe_pid"
+
+  set +e
+  PORT="$ephemeral_port" "$node_bin" --require "$preload" "$pxpipe_bin" warp -- "$target_bin" "$@"
+  status=$?
+  exit "$status"
+fi
+
+PORT="$default_port" exec "$pxpipe_bin" warp -- "$target_bin" "$@"

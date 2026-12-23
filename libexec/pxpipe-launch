@@ -1,0 +1,66 @@
+#!/bin/zsh -f
+# Launcher shim for ACP / shell-wrapped AI CLIs (opencode, commandcode, etc.).
+# Keeps prompt and ACP arguments out of pxpipe's startup log by passing them
+# through PX_ARG_* environment variables, fails open when pxpipe is unhealthy,
+# and prevents double-wrapping via PX_AGENT_WRAPPED.
+
+launcher_path="${0:a}"
+base="${launcher_path:h}"
+pxpipe_port="${PXPIPE_PORT:-47822}"
+pxpipe_bin="${PXPIPE_BIN:-$(whence -p pxpipe 2>/dev/null || echo /opt/homebrew/bin/pxpipe)}"
+
+if [[ $1 == --px-child && $PX_ARGC == <1-> ]]; then
+  args=()
+  for (( i=1; i <= PX_ARGC; i++ )); do
+    key=PX_ARG_$i
+    args+=("${(P)key}")
+    unset "$key"
+  done
+  unset PX_ARGC
+  if [[ -n $PX_ORIGINAL_PORT ]]; then export PORT=$PX_ORIGINAL_PORT; else unset PORT; fi
+  if [[ -n $PX_ANTHROPIC_URL ]]; then export ANTHROPIC_BASE_URL=$PX_ANTHROPIC_URL; fi
+  unset PX_ORIGINAL_PORT PX_ANTHROPIC_URL
+  export NODE_USE_ENV_PROXY=1
+  exec "${args[@]}"
+fi
+
+# Strip our own shim directory from PATH before resolving the real client binary
+path=("${(@)path:#$base/shell}" "${(@)path:#$base}" /opt/homebrew/bin /usr/local/bin)
+
+client_name="${0:t}"
+if [[ $client_name == pxpipe-launch || $client_name == launch ]]; then
+  if (( $# < 1 )); then
+    print -u2 "usage: $client_name <client-bin> [args...]"
+    exit 2
+  fi
+  client="$1"
+  shift
+else
+  client=$(whence -p "$client_name" 2>/dev/null) || {
+    if [[ $client_name == opencode && -x $HOME/.opencode/bin/opencode ]]; then
+      client="$HOME/.opencode/bin/opencode"
+    else
+      print -u2 "pxpipe-launch: could not resolve client binary '$client_name'"
+      exit 127
+    fi
+  }
+fi
+
+case "$1" in
+  --version|-v|version|--help|-h) exec "$client" "$@" ;;
+esac
+
+if [[ $PXPIPE_DISABLE == 1 || $PX_AGENT_WRAPPED == 1 ]] ||
+   ! /usr/bin/curl -fsS --noproxy '*' --max-time 2 "http://127.0.0.1:${pxpipe_port}/proxy-stats" 2>/dev/null | /usr/bin/grep -q '"compression_enabled"'; then
+  exec "$client" "$@"
+fi
+
+export PX_AGENT_WRAPPED=1 PX_ORIGINAL_PORT="${PORT:-}" PX_ANTHROPIC_URL="${ANTHROPIC_BASE_URL:-}"
+export PORT="$pxpipe_port" PX_ARGC=$(( $# + 1 ))
+i=0
+for arg in "$client" "$@"; do
+  (( ++i ))
+  export "PX_ARG_$i=$arg"
+done
+
+exec "$pxpipe_bin" warp -- "$launcher_path" --px-child
