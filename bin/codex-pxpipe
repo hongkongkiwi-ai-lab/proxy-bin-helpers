@@ -1,0 +1,78 @@
+#!/bin/sh
+set -eu
+
+script_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+preload="${PXPIPE_ENV_PROXY_PRELOAD:-$script_dir/pxpipe-env-proxy.cjs}"
+pxpipe_bin="${PXPIPE_BIN:-$(command -v pxpipe 2>/dev/null || echo /opt/homebrew/bin/pxpipe)}"
+codex_bin="${CODEX_BIN:-$(command -v codex 2>/dev/null || echo "$HOME/.local/bin/codex")}"
+default_port="${PXPIPE_PORT:-47823}"
+
+# Sync uppercase/lowercase proxy vars (Node prefers lowercase when both exist)
+if [ -n "${HTTP_PROXY:-}" ]; then
+  export http_proxy="$HTTP_PROXY"
+elif [ -n "${http_proxy:-}" ]; then
+  export HTTP_PROXY="$http_proxy"
+fi
+
+if [ -n "${HTTPS_PROXY:-}" ]; then
+  export https_proxy="$HTTPS_PROXY"
+elif [ -n "${https_proxy:-}" ]; then
+  export HTTPS_PROXY="$https_proxy"
+fi
+
+if [ -n "${HTTP_PROXY:-}${HTTPS_PROXY:-}" ]; then
+  # Keep loopback out of the upstream proxy so pxpipe warp -> 127.0.0.1:$PORT stays local
+  user_no_proxy="${NO_PROXY:-${no_proxy:-}}"
+  if [ -n "$user_no_proxy" ]; then
+    export NO_PROXY="127.0.0.1,localhost,::1,$user_no_proxy"
+  else
+    export NO_PROXY="127.0.0.1,localhost,::1"
+  fi
+  export no_proxy="$NO_PROXY"
+  export NODE_USE_ENV_PROXY=1
+
+  node_bin="${NODE_BIN:-$(command -v node)}"
+
+  # Allocate an ephemeral loopback port for a per-invocation pxpipe instance
+  ephemeral_port="$("$node_bin" -e 'const s=require("node:net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close();});')"
+
+  mkdir -p "$HOME/.pxpipe"
+  env -u OPENAI_API_KEY \
+    HOST=127.0.0.1 \
+    PORT="$ephemeral_port" \
+    PXPIPE_SESSION_STATE="${PXPIPE_SESSION_STATE:-$HOME/.pxpipe/session-state-codex.json}" \
+    PXPIPE_LOG="${PXPIPE_LOG:-$HOME/.pxpipe/events-codex.jsonl}" \
+    "$node_bin" --require "$preload" "$pxpipe_bin" \
+    >>"$HOME/.pxpipe/pxpipe-codex.log" 2>&1 &
+  pxpipe_pid=$!
+
+  cleanup() {
+    kill "$pxpipe_pid" 2>/dev/null || true
+  }
+  trap cleanup EXIT INT TERM HUP
+
+  # Wait until the ephemeral pxpipe server is accepting connections
+  "$node_bin" -e '
+    const net = require("node:net");
+    const port = Number(process.argv[1]);
+    const pid = Number(process.argv[2]);
+    const deadline = Date.now() + 5000;
+    (function probe() {
+      try { process.kill(pid, 0); } catch { process.exit(1); }
+      const s = net.connect({ host: "127.0.0.1", port });
+      s.once("connect", () => { s.destroy(); process.exit(0); });
+      s.once("error", () => {
+        s.destroy();
+        if (Date.now() >= deadline) process.exit(1);
+        setTimeout(probe, 50);
+      });
+    })();
+  ' "$ephemeral_port" "$pxpipe_pid"
+
+  set +e
+  PORT="$ephemeral_port" "$node_bin" --require "$preload" "$pxpipe_bin" warp -- "$codex_bin" "$@"
+  status=$?
+  exit "$status"
+fi
+
+PORT="$default_port" exec "$pxpipe_bin" warp -- "$codex_bin" "$@"
