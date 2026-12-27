@@ -1,6 +1,18 @@
-# proxy-bin-helpers
+![Networking  /  CLI · Proxy routing](.github/readme.svg)
 
-Wrapper scripts, Node.js preload helpers, macOS LaunchAgent templates, and AI setup guidance for running AI CLIs (`claude`, `codex`, `agy`, `opencode`, `commandcode`, etc.) through `pxpipe` with optional upstream `HTTP_PROXY` / `HTTPS_PROXY` / `NO_PROXY` chaining.
+# Proxy CLI Helpers
+
+**Run coding CLIs through a local pxpipe listener and choose an upstream HTTP proxy for each invocation.**
+
+[Requirements](#requirements) · [Setup](#quick-start) · [Agent guide](AGENTS.md) · [Limitations](#limitations)
+
+| Command | Default listener | Routing choice |
+| --- | --- | --- |
+| `codex-pxpipe` | 47823 | Separate session state for Codex |
+| `claude-pxpipe` | 47822 | Uses the Claude listener |
+| `agy-pxpipe` | 47822 | Ignores ambient proxies unless `PXPIPE_DIRECT=0` |
+
+Keep loopback addresses in `NO_PROXY` so local traffic stays on the machine.
 
 ## Repository layout
 
